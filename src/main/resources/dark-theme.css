@@ -1,0 +1,175 @@
+/* LostCity Map Editor - Dark Theme */
+.root {
+    -fx-base: #2b2b2b;
+    -fx-background: #2b2b2b;
+    -fx-control-inner-background: #3c3f41;
+    -fx-control-inner-background-alt: #313335;
+    -fx-accent: #4a9eff;
+    -fx-focus-color: #4a9eff;
+    -fx-faint-focus-color: #4a9eff22;
+    -fx-text-fill: #bbbbbb;
+}
+.label {
+    -fx-text-fill: #bbbbbb;
+}
+.button {
+    -fx-background-color: #4c5052;
+    -fx-text-fill: #bbbbbb;
+    -fx-border-color: #666;
+    -fx-border-radius: 3px;
+    -fx-background-radius: 3px;
+    -fx-padding: 4 10 4 10;
+    -fx-cursor: hand;
+}
+.button:hover {
+    -fx-background-color: #606466;
+}
+.button:pressed {
+    -fx-background-color: #383a3c;
+}
+.toggle-button {
+    -fx-background-color: #4c5052;
+    -fx-text-fill: #bbbbbb;
+    -fx-border-color: #666;
+    -fx-border-radius: 3px;
+    -fx-background-radius: 3px;
+    -fx-padding: 4 10 4 10;
+    -fx-cursor: hand;
+}
+.toggle-button:selected {
+    -fx-background-color: #1f4e7a;
+    -fx-text-fill: #ffffff;
+    -fx-border-color: #4a9eff;
+}
+.toggle-button:hover {
+    -fx-background-color: #606466;
+}
+/* Tool-specific selected colours */
+.tool-select:selected  { -fx-background-color: #1d4d1d; -fx-border-color: #4aff4a; }
+.tool-paint:selected   { -fx-background-color: #5a1d1d; -fx-border-color: #ff4a4a; }
+.tool-fill:selected    { -fx-background-color: #5a4a10; -fx-border-color: #ffcc4a; }
+.tool-erase:selected   { -fx-background-color: #3a2a5a; -fx-border-color: #bb88ff; }
+
+.list-view {
+    -fx-background-color: #3c3f41;
+    -fx-border-color: #555;
+    -fx-border-width: 1px;
+}
+.list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #bbbbbb;
+    -fx-padding: 3 5 3 5;
+}
+.list-cell:selected {
+    -fx-background-color: #1f4e7a;
+    -fx-text-fill: white;
+}
+.list-cell:hover:!selected {
+    -fx-background-color: #4c5052;
+}
+.text-field {
+    -fx-background-color: #3c3f41;
+    -fx-text-fill: #bbbbbb;
+    -fx-border-color: #555;
+    -fx-prompt-text-fill: #666;
+    -fx-border-radius: 2px;
+    -fx-background-radius: 2px;
+}
+.text-field:focused {
+    -fx-border-color: #4a9eff;
+}
+.radio-button { -fx-text-fill: #bbbbbb; }
+.radio-button .radio {
+    -fx-border-color: #888;
+    -fx-background-color: #3c3f41;
+}
+.radio-button:selected .dot { -fx-background-color: #4a9eff; }
+
+.check-box { -fx-text-fill: #bbbbbb; }
+.check-box .box {
+    -fx-border-color: #888;
+    -fx-background-color: #3c3f41;
+    -fx-border-radius: 2px;
+    -fx-background-radius: 2px;
+}
+.check-box:selected .mark { -fx-background-color: #4a9eff; }
+
+.tab-pane .tab-header-area .tab-header-background {
+    -fx-background-color: #252526;
+}
+.tab-pane .tab {
+    -fx-background-color: #3c3f41;
+    -fx-padding: 5 12 5 12;
+}
+.tab-pane .tab:selected {
+    -fx-background-color: #1f4e7a;
+}
+.tab-pane .tab .tab-label { -fx-text-fill: #aaa; }
+.tab-pane .tab:selected .tab-label { -fx-text-fill: white; }
+.tab-pane .tab-content-area {
+    -fx-background-color: #2b2b2b;
+}
+.scroll-bar { -fx-background-color: #3c3f41; }
+.scroll-bar .thumb {
+    -fx-background-color: #5e6060;
+    -fx-background-radius: 3px;
+}
+.scroll-bar .thumb:hover { -fx-background-color: #7e8080; }
+.scroll-bar .track { -fx-background-color: #3c3f41; }
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button { -fx-background-color: #4c5052; }
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow { -fx-background-color: #aaa; }
+
+.separator .line {
+    -fx-border-color: #555;
+    -fx-border-width: 0.5px;
+}
+.titled-pane > .title { -fx-background-color: #3c3f41; }
+.titled-pane > .title .text { -fx-fill: #bbbbbb; }
+
+/* Named areas */
+#toolbar {
+    -fx-background-color: #1e1e1e;
+    -fx-padding: 6 8 6 8;
+    -fx-border-color: transparent transparent #444 transparent;
+    -fx-border-width: 1px;
+    -fx-spacing: 6;
+}
+#statusbar {
+    -fx-background-color: #1e1e1e;
+    -fx-padding: 3 8 3 8;
+    -fx-border-color: #444 transparent transparent transparent;
+    -fx-border-width: 1px;
+}
+#sidebar {
+    -fx-background-color: #252526;
+    -fx-border-color: transparent #444 transparent transparent;
+    -fx-border-width: 1px;
+    -fx-padding: 6;
+    -fx-pref-width: 220px;
+}
+/* Section headers inside inspector tabs */
+.section-header {
+    -fx-text-fill: #7ec8f0;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-padding: 4 0 2 0;
+}
+.detail-value {
+    -fx-text-fill: #d4d4d4;
+    -fx-font-family: "Courier New", monospace;
+    -fx-font-size: 11px;
+}
+.hint-label {
+    -fx-text-fill: #666;
+    -fx-font-size: 10px;
+    -fx-font-style: italic;
+}
+.apply-btn {
+    -fx-background-color: #1f5c1f;
+    -fx-text-fill: #88ff88;
+    -fx-border-color: #4aff4a;
+    -fx-font-weight: bold;
+}
+.apply-btn:hover { -fx-background-color: #2a7a2a; }
