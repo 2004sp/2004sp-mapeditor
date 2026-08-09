@@ -31,6 +31,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.*;
 
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.Properties;
 import java.lang.Math;
@@ -146,6 +147,31 @@ public class OpenGLRenderer {
     private final Deque<MapData> historyStack = new ArrayDeque<>();
     private static final int MAX_HISTORY_SIZE = 50;
     private int isHoveredVBO = -1;
+
+    // =========================================================
+    //  TILE INFO OVERLAY (rendered in the 3D GLFW window)
+    // =========================================================
+    private int overlayShaderProgram = 0;
+    private int overlayVao = 0;
+    private int overlayVbo = 0;
+    private int overlayTexId = 0;
+    private volatile boolean overlayDirty = true;
+    private volatile boolean overlayEnabled = true;
+    private int overlayTexW = 0, overlayTexH = 0;
+
+    private static final String OVERLAY_VERT =
+        "#version 330 core\n" +
+        "layout(location=0) in vec2 aPos;\n" +
+        "layout(location=1) in vec2 aUV;\n" +
+        "out vec2 uv;\n" +
+        "void main() { gl_Position = vec4(aPos, 0.0, 1.0); uv = aUV; }";
+
+    private static final String OVERLAY_FRAG =
+        "#version 330 core\n" +
+        "in vec2 uv;\n" +
+        "out vec4 FragColor;\n" +
+        "uniform sampler2D tex;\n" +
+        "void main() { FragColor = texture(tex, uv); }";
 
     // =========================================================
     //  EDITOR TOOL SYSTEM
@@ -729,13 +755,17 @@ public class OpenGLRenderer {
         locCheckbox = new CheckBox("Locs");
         npcCheckbox = new CheckBox("NPCs");
         objCheckbox = new CheckBox("Objs");
+        CheckBox hudCheckbox = new CheckBox("HUD");
         locCheckbox.setSelected(true);
         npcCheckbox.setSelected(true);
         objCheckbox.setSelected(true);
+        hudCheckbox.setSelected(true);
+        Tooltip.install(hudCheckbox, new Tooltip("Show/hide the tile info overlay in the 3D viewer"));
 
         locCheckbox.setOnAction(e -> { if (currentMapData != null) drawNewMap(currentMapData); });
         npcCheckbox.setOnAction(e -> { if (currentMapData != null) drawNewMap(currentMapData); });
         objCheckbox.setOnAction(e -> { if (currentMapData != null) drawNewMap(currentMapData); });
+        hudCheckbox.setOnAction(e -> overlayEnabled = hudCheckbox.isSelected());
 
         // Undo / Export
         Button undoBtn = new Button("↩ Undo");
@@ -756,7 +786,7 @@ public class OpenGLRenderer {
                 new Separator(javafx.geometry.Orientation.VERTICAL),
                 lvlLbl, lvlBox,
                 new Separator(javafx.geometry.Orientation.VERTICAL),
-                locCheckbox, npcCheckbox, objCheckbox,
+                locCheckbox, npcCheckbox, objCheckbox, hudCheckbox,
                 new Separator(javafx.geometry.Orientation.VERTICAL),
                 undoBtn, exportBtn,
                 new Separator(javafx.geometry.Orientation.VERTICAL),
@@ -845,6 +875,7 @@ public class OpenGLRenderer {
                 Platform.runLater(() -> {
                     drawNewMap(currentMapData);
                     selectedTile = null;
+                    overlayDirty = true;
                     updateTileInspector();
                     updateLocInspector();
                     updateNpcInspector();
@@ -1041,6 +1072,18 @@ public class OpenGLRenderer {
         });
         flagListView.getSelectionModel().selectedItemProperty().addListener(
                 (obs, ov, nv) -> { if (nv != null) selectedFlag = nv; });
+        // Allow deselecting the current flag by clicking it again
+        final int[] lastClickedFlagIdx = {-1};
+        flagListView.setOnMouseClicked(event -> {
+            int idx = flagListView.getSelectionModel().getSelectedIndex();
+            if (idx >= 0 && idx == lastClickedFlagIdx[0]) {
+                flagListView.getSelectionModel().clearSelection();
+                selectedFlag = -1;
+                lastClickedFlagIdx[0] = -1;
+            } else {
+                lastClickedFlagIdx[0] = idx;
+            }
+        });
 
         // Rotation
         Label rotLbl = new Label("Rotation:");
@@ -1580,6 +1623,7 @@ public class OpenGLRenderer {
             glViewport(0, 0, w, h);
             glWindowW = w;
             glWindowH = h;
+            overlayDirty = true;
         });
 
         // Scroll wheel zoom
@@ -1831,6 +1875,7 @@ public class OpenGLRenderer {
         glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
         camera = new Camera(new Vector3f(4400.0f, -7000.0f, 4000.0f));
         setupShaders();
+        setupOverlayResources();
     }
 
     /**
@@ -1859,7 +1904,7 @@ public class OpenGLRenderer {
         }
 
         if (tileX < 0 || tileZ < 0) {
-            if (!shiftPressed) { selectedTile = null; selectedTileCoords.clear(); }
+            if (!shiftPressed) { selectedTile = null; selectedTileCoords.clear(); overlayDirty = true; }
             Platform.runLater(() -> {
                 updateTileInspector(); updateLocInspector(); updateNpcInspector(); updateObjInspector();
             });
@@ -1874,6 +1919,7 @@ public class OpenGLRenderer {
         TileData tile = currentMapData.mapTiles[currentLevel][tileX][tileZ];
         if (tile == null) tile = new TileData(currentLevel, tileX, tileZ);
         selectedTile = tile;
+        overlayDirty = true;
 
         // Multi-selection (Shift+Click or start of drag)
         if (shiftPressed) {
@@ -2106,6 +2152,7 @@ public class OpenGLRenderer {
 
             glBindVertexArray(0);
             glBindTexture(GL_TEXTURE_2D, 0);
+            renderOverlay();
             glfwSwapBuffers(window);
         }
 
@@ -2397,11 +2444,170 @@ public class OpenGLRenderer {
         if (historyStack.size() > MAX_HISTORY_SIZE) historyStack.removeLast();
     }
 
+    // =========================================================
+    //  OVERLAY HUD RENDERING
+    // =========================================================
+
+    private void setupOverlayResources() {
+        int vs = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vs, OVERLAY_VERT);
+        glCompileShader(vs);
+        int fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fs, OVERLAY_FRAG);
+        glCompileShader(fs);
+        overlayShaderProgram = glCreateProgram();
+        glAttachShader(overlayShaderProgram, vs);
+        glAttachShader(overlayShaderProgram, fs);
+        glLinkProgram(overlayShaderProgram);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+
+        overlayVao = glGenVertexArrays();
+        overlayVbo = glGenBuffers();
+        glBindVertexArray(overlayVao);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVbo);
+        // 6 vertices × (2 pos + 2 uv) floats — allocate max expected size
+        glBufferData(GL_ARRAY_BUFFER, 6 * 4 * Float.BYTES, GL_DYNAMIC_DRAW);
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 4 * Float.BYTES, 0);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 2, GL_FLOAT, false, 4 * Float.BYTES, 2 * Float.BYTES);
+        glEnableVertexAttribArray(1);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
+
+        overlayTexId = glGenTextures();
+        glBindTexture(GL_TEXTURE_2D, overlayTexId);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    private void uploadOverlayTexture() {
+        String line1, line2, line3;
+        if (selectedTile == null) {
+            line1 = "No tile selected";
+            line2 = "";
+            line3 = "";
+        } else {
+            line1 = String.format("X=%d  Z=%d", selectedTile.x, selectedTile.z);
+            String heightStr = (selectedTile.perlin && selectedTile.level == 0)
+                    ? "Perlin" : String.valueOf(selectedTile.height / -8);
+            line2 = "Height: " + heightStr;
+            line3 = "Flag: " + (selectedTile.flag != null
+                    ? overlayFlagDesc(selectedTile.flag) : "None");
+        }
+
+        int fontSize = Math.max(10, glWindowH / 55);
+        Font font = new Font(Font.MONOSPACED, Font.BOLD, fontSize);
+
+        BufferedImage dummy = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = dummy.createGraphics();
+        g2.setFont(font);
+        FontMetrics fm = g2.getFontMetrics();
+        g2.dispose();
+
+        int pad = fontSize / 2;
+        int lineH = fm.getHeight();
+        int lines = (line2.isEmpty() && line3.isEmpty()) ? 1 : (line3.isEmpty() ? 2 : 3);
+        int texH = lineH * lines + pad * 2;
+        int textW = fm.stringWidth(line1);
+        if (!line2.isEmpty()) textW = Math.max(textW, fm.stringWidth(line2));
+        if (!line3.isEmpty()) textW = Math.max(textW, fm.stringWidth(line3));
+        int texW = textW + pad * 2;
+
+        overlayTexW = texW;
+        overlayTexH = texH;
+
+        BufferedImage img = new BufferedImage(texW, texH, BufferedImage.TYPE_INT_ARGB);
+        g2 = img.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g2.setColor(new java.awt.Color(0, 0, 0, 160));
+        g2.fillRoundRect(0, 0, texW, texH, 8, 8);
+        g2.setFont(font);
+        g2.setColor(new java.awt.Color(0, 220, 60));
+        int y = fm.getAscent() + pad;
+        g2.drawString(line1, pad, y);
+        if (!line2.isEmpty()) { y += lineH; g2.drawString(line2, pad, y); }
+        if (!line3.isEmpty()) { y += lineH; g2.drawString(line3, pad, y); }
+        g2.dispose();
+
+        int[] pixels = img.getRGB(0, 0, texW, texH, null, 0, texW);
+        IntBuffer buf = BufferUtils.createIntBuffer(texW * texH);
+        for (int px : pixels) {
+            int a = (px >> 24) & 0xFF;
+            int r = (px >> 16) & 0xFF;
+            int g = (px >>  8) & 0xFF;
+            int b =  px        & 0xFF;
+            buf.put(r | (g << 8) | (b << 16) | (a << 24));
+        }
+        buf.flip();
+
+        glBindTexture(GL_TEXTURE_2D, overlayTexId);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texW, texH, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    private void renderOverlay() {
+        if (!overlayEnabled || overlayShaderProgram == 0 || overlayTexId == 0) return;
+        if (overlayDirty) {
+            uploadOverlayTexture();
+            overlayDirty = false;
+        }
+        if (overlayTexW <= 0 || overlayTexH <= 0) return;
+
+        float mx = 12.0f / glWindowW * 2.0f;
+        float my = 12.0f / glWindowH * 2.0f;
+        float pw = overlayTexW * 2.0f / glWindowW;
+        float ph = overlayTexH * 2.0f / glWindowH;
+        float x1 = -1.0f + mx,  y1 = 1.0f - my;
+        float x2 = x1 + pw,     y2 = y1 - ph;
+
+        float[] verts = {
+            x1, y1, 0f, 0f,
+            x2, y1, 1f, 0f,
+            x2, y2, 1f, 1f,
+            x1, y1, 0f, 0f,
+            x2, y2, 1f, 1f,
+            x1, y2, 0f, 1f
+        };
+
+        glDisable(GL_DEPTH_TEST);
+        glUseProgram(overlayShaderProgram);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, overlayTexId);
+        glUniform1i(glGetUniformLocation(overlayShaderProgram, "tex"), 0);
+
+        glBindVertexArray(overlayVao);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVbo);
+        FloatBuffer fb = BufferUtils.createFloatBuffer(verts.length);
+        fb.put(verts).flip();
+        glBufferSubData(GL_ARRAY_BUFFER, 0, fb);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glEnable(GL_DEPTH_TEST);
+    }
+
+    private String overlayFlagDesc(int flag) {
+        return flag + " — " + switch (flag) {
+            case 0  -> "None";
+            case 1  -> "Unwalkable";
+            case 2  -> "Bridge";
+            case 4  -> "Remove roof";
+            case 8  -> "Render on level below";
+            case 16 -> "Don't draw on map";
+            default -> "Unknown";
+        };
+    }
+
     private void performUndo() {
         if (historyStack.isEmpty()) { System.out.println("Nothing to undo."); return; }
         currentMapData = historyStack.pop();
         drawNewMap(currentMapData);
         selectedTile = null;
+        overlayDirty = true;
         selectedTileCoords.clear();
         updateTileInspector();
         updateLocInspector();
